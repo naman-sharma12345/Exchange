@@ -1,0 +1,90 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: C++ (clang / llvm-mingw, Windows)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22  # schema/gen_ts.mjs and the schema_ts_up_to_date test
+
+      - name: Install llvm-mingw (UCRT, x86_64)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo mstorsjo/llvm-mingw --pattern "llvm-mingw-*-ucrt-x86_64.zip" --dir $env:RUNNER_TEMP
+          $zip = Get-ChildItem "$env:RUNNER_TEMP\llvm-mingw-*-ucrt-x86_64.zip" | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath $env:RUNNER_TEMP
+          $dir = Get-ChildItem $env:RUNNER_TEMP -Directory -Filter "llvm-mingw-*-ucrt-x86_64" | Select-Object -First 1
+          "$($dir.FullName)\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          # mingw32-make ships with the runner's MinGW install
+          "C:\ProgramData\mingw64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Toolchain
+        shell: pwsh
+        run: |
+          clang++ --version
+          mingw32-make --version
+          cmake --version
+
+      - name: Configure (portable release, warnings are errors)
+        run: cmake --preset ci
+
+      - name: Build
+        run: cmake --build --preset ci
+
+      - name: Test
+        run: ctest --preset ci
+
+      - name: Flood experiment (smoke)
+        shell: pwsh
+        run: build\ci\bin\kxctl.exe scenario flood --flooders 2 --seconds 2 --schedulers fifo,stride
+
+      - name: ITCH round trip (synthetic feed -> decode)
+        shell: pwsh
+        run: |
+          build\ci\bin\kx-replay.exe itch-synth --out $env:RUNNER_TEMP\s.itch --messages 100000
+          build\ci\bin\kx-replay.exe itch-stats --file $env:RUNNER_TEMP\s.itch
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernelx-binaries
+          path: build/ci/bin/*.exe
+          retention-days: 7
+
+  web:
+    name: Web UI (TypeScript, Vite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 7

@@ -1,0 +1,21 @@
+# KernelX live manifest: the default exchange plus a live Binance feed (Binance -> Binance.US ->
+# Coinbase fallback). BTCUSDT/ETHUSDT follow the real market; the BTC/ETH market maker anchors
+# to the live reference price.
+instance main
+data     data/main
+
+group engine   memory=0     cpu=0
+group services memory=1G    cpu=0
+group agents   memory=256M  cpu=50
+
+process engine-a group=engine engine=primary kx-engine --durability os --checkpoint-every 200000 --quiet
+process engine-b group=engine engine=replica kx-engine --durability os --quiet
+process candles  group=services kx-candles
+process gateway  group=services kx-gateway --port 8080
+process feed     group=services kx-feed --symbols BTCUSDT,ETHUSDT --mirror-trades --volume-scale 0.02 --mirror-depth 5 --depth-scale 0.02
+process mm-1     group=agents kx-agent --name mm-1 --strategy mm --symbols KXOS,KXOS.B,NQSYN --rate 10
+process mm-2     group=agents kx-agent --name mm-2 --strategy mm --symbols BTCUSDT,ETHUSDT --rate 10 --spread-bps 4 --anchor
+process noise-1  group=agents kx-agent --name noise-1 --strategy noise --rate 25
+process noise-2  group=agents kx-agent --name noise-2 --strategy noise --rate 25
+process momentum group=agents kx-agent --name momentum --strategy momentum --rate 5
+process sniper   group=agents kx-agent --name sniper --strategy sniper --symbols KXOS,KXOS.B

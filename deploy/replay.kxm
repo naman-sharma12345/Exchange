@@ -1,0 +1,21 @@
+# KernelX replay manifest: a separate instance whose engine runs on an external (data-driven)
+# clock. kx-replay re-trades a recorded Binance day at 30x and writes Binance's own candles next to
+# KernelX's ("ref.BTCUSDT"), and a synthetic Nasdaq ITCH session is replayed into NQSYN.
+# scripts/run.ps1 -Mode replay generates data/replay/replay.cfg (reference prices = the data's
+# opening prices) and the ITCH file before starting this manifest.
+instance replay
+data     data/replay
+
+group engine   memory=0     cpu=0
+group services memory=1G    cpu=0
+group agents   memory=256M  cpu=50
+
+process engine-a group=engine engine=primary kx-engine --durability os --checkpoint-every 200000 --clock external --config data/replay/replay.cfg --quiet
+process engine-b group=engine engine=replica kx-engine --durability os --clock external --config data/replay/replay.cfg --quiet
+process candles  group=services kx-candles
+process gateway  group=services kx-gateway --port 8081
+process binance  group=services restart=on-failure kx-replay binance --pair BTCUSDT=data/external/binance/BTCUSDT/1s/BTCUSDT-1s-2026-12-03.csv --pair ETHUSDT=data/external/binance/ETHUSDT/1m/ETHUSDT-1m-2026-12-03.csv --speed 30 --external-clock --ref-candles
+process itch     group=services restart=never kx-replay itch --file data/external/itch/synthetic.itch --symbol NQSYN --speed 0.5
+process mm-2     group=agents kx-agent --name mm-2 --strategy mm --symbols BTCUSDT,ETHUSDT --rate 10 --spread-bps 4 --anchor
+process noise-1  group=agents kx-agent --name noise-1 --strategy noise --symbols BTCUSDT,ETHUSDT --rate 20
+process momentum group=agents kx-agent --name momentum --strategy momentum --symbols BTCUSDT,ETHUSDT --rate 5

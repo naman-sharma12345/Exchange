@@ -1,0 +1,374 @@
+// KernelX message schema: the single source of truth for every message that crosses a
+// process boundary (rings, journal, gateway). Do not include this file directly:
+//   C++        -> #include "kx/schema/messages.hpp"  (X-macro expansion, compile-time checks)
+//   TypeScript -> node schema/gen_ts.mjs              (writes web/src/generated/schema.ts)
+//
+// Rules (enforced by static_asserts in messages.hpp):
+//   * Fixed-size, trivially copyable, standard layout. No pointers.
+//   * No implicit padding: order fields largest-first, or add KX_PAD explicitly.
+//     (Padding bytes would make journal hashes depend on garbage.)
+//   * Types: u8 u16 u32 u64 i64, an enum declared above, or KX_STR(name, bytes) for
+//     fixed-size, zero-padded UTF-8 text.
+//   * Prices are integer ticks, quantities integer lots, cash in 1e-8 quote units,
+//     times in nanoseconds since the Unix epoch (logical time).
+//   * One macro per line (the TypeScript generator parses lines).
+//
+// Protocol version: bump when any layout changes.
+KX_CONSTANT(kSchemaVersion, 2)
+
+// ----------------------------------------------------------------------------- enums
+
+KX_ENUM_BEGIN(Side, u8)
+KX_ENUM_VALUE(Side, Buy, 1)
+KX_ENUM_VALUE(Side, Sell, 2)
+KX_ENUM_END(Side)
+
+KX_ENUM_BEGIN(OrderType, u8)
+KX_ENUM_VALUE(OrderType, Limit, 1)
+KX_ENUM_VALUE(OrderType, Market, 2)
+KX_ENUM_VALUE(OrderType, Stop, 3)
+KX_ENUM_VALUE(OrderType, StopLimit, 4)
+KX_ENUM_END(OrderType)
+
+KX_ENUM_BEGIN(TimeInForce, u8)
+KX_ENUM_VALUE(TimeInForce, GTC, 1)
+KX_ENUM_VALUE(TimeInForce, IOC, 2)
+KX_ENUM_VALUE(TimeInForce, FOK, 3)
+KX_ENUM_VALUE(TimeInForce, Day, 4)
+KX_ENUM_VALUE(TimeInForce, GTD, 5)
+KX_ENUM_END(TimeInForce)
+
+// Self-trade prevention: what happens when an order would trade with the same account.
+KX_ENUM_BEGIN(StpMode, u8)
+KX_ENUM_VALUE(StpMode, CancelNewest, 0)
+KX_ENUM_VALUE(StpMode, CancelOldest, 1)
+KX_ENUM_VALUE(StpMode, CancelBoth, 2)
+KX_ENUM_VALUE(StpMode, Decrement, 3)
+KX_ENUM_END(StpMode)
+
+KX_ENUM_BEGIN(ExecType, u8)
+KX_ENUM_VALUE(ExecType, Ack, 1)
+KX_ENUM_VALUE(ExecType, Reject, 2)
+KX_ENUM_VALUE(ExecType, PartialFill, 3)
+KX_ENUM_VALUE(ExecType, Fill, 4)
+KX_ENUM_VALUE(ExecType, Canceled, 5)
+KX_ENUM_VALUE(ExecType, Expired, 6)
+KX_ENUM_VALUE(ExecType, Triggered, 7)
+KX_ENUM_VALUE(ExecType, Amended, 8)
+KX_ENUM_VALUE(ExecType, Restated, 9)
+KX_ENUM_END(ExecType)
+
+KX_ENUM_BEGIN(RejectReason, u16)
+KX_ENUM_VALUE(RejectReason, None, 0)
+KX_ENUM_VALUE(RejectReason, UnknownSymbol, 1)
+KX_ENUM_VALUE(RejectReason, InvalidPrice, 2)
+KX_ENUM_VALUE(RejectReason, InvalidQuantity, 3)
+KX_ENUM_VALUE(RejectReason, PriceOutsideBand, 4)
+KX_ENUM_VALUE(RejectReason, InsufficientCollateral, 5)
+KX_ENUM_VALUE(RejectReason, UnknownHandle, 6)
+KX_ENUM_VALUE(RejectReason, AccessDenied, 7)
+KX_ENUM_VALUE(RejectReason, RateLimited, 8)
+KX_ENUM_VALUE(RejectReason, DuplicateClientOrderId, 9)
+KX_ENUM_VALUE(RejectReason, BookFull, 10)
+KX_ENUM_VALUE(RejectReason, Halted, 11)
+KX_ENUM_VALUE(RejectReason, PostOnlyWouldCross, 12)
+KX_ENUM_VALUE(RejectReason, FokNotFillable, 13)
+KX_ENUM_VALUE(RejectReason, InvalidOrderType, 14)
+KX_ENUM_VALUE(RejectReason, InvalidExpireTime, 15)
+KX_ENUM_VALUE(RejectReason, UnknownSession, 16)
+KX_ENUM_VALUE(RejectReason, SelfTradePrevented, 17)
+KX_ENUM_VALUE(RejectReason, NoLiquidity, 18)
+KX_ENUM_VALUE(RejectReason, NotPermitted, 19)
+KX_ENUM_VALUE(RejectReason, TooManyHandles, 20)
+KX_ENUM_VALUE(RejectReason, InvalidMessage, 21)
+KX_ENUM_END(RejectReason)
+
+// NewOrder.flags bits
+KX_ENUM_BEGIN(OrderFlag, u8)
+KX_ENUM_VALUE(OrderFlag, None, 0)
+KX_ENUM_VALUE(OrderFlag, PostOnly, 1)
+KX_ENUM_END(OrderFlag)
+
+KX_ENUM_BEGIN(MarketModel, u8)
+KX_ENUM_VALUE(MarketModel, Continuous, 0)
+KX_ENUM_VALUE(MarketModel, Batch, 1)
+KX_ENUM_END(MarketModel)
+
+KX_ENUM_BEGIN(TradingState, u8)
+KX_ENUM_VALUE(TradingState, Open, 0)
+KX_ENUM_VALUE(TradingState, Halted, 1)
+KX_ENUM_END(TradingState)
+
+// Handle access rights (bit mask), like a Windows handle's granted access.
+KX_ENUM_BEGIN(Access, u32)
+KX_ENUM_VALUE(Access, Query, 1)
+KX_ENUM_VALUE(Access, Amend, 2)
+KX_ENUM_VALUE(Access, Cancel, 4)
+KX_ENUM_VALUE(Access, All, 7)
+KX_ENUM_END(Access)
+
+// Session privileges, assigned by the sequencer from the kind of ring the session uses.
+KX_ENUM_BEGIN(Privilege, u32)
+KX_ENUM_VALUE(Privilege, None, 0)
+KX_ENUM_VALUE(Privilege, Trade, 1)
+KX_ENUM_VALUE(Privilege, MarketDataSource, 2)
+KX_ENUM_VALUE(Privilege, Admin, 4)
+KX_ENUM_END(Privilege)
+
+// What kind of process owns a ring (decides privileges and scheduler tickets).
+KX_ENUM_BEGIN(ClientKind, u8)
+KX_ENUM_VALUE(ClientKind, Agent, 1)
+KX_ENUM_VALUE(ClientKind, Gateway, 2)
+KX_ENUM_VALUE(ClientKind, Replay, 3)
+KX_ENUM_VALUE(ClientKind, Feed, 4)
+KX_ENUM_VALUE(ClientKind, Tool, 5)
+KX_ENUM_END(ClientKind)
+
+// ----------------------------------------------------------------------------- envelope
+
+// Precedes every message in rings and the journal. Before sequencing, logical_time_ns holds
+// the sender's QPC send time (used for queueing-delay measurement and FIFO ordering); the
+// sequencer then overwrites seq and logical_time_ns.
+KX_STRUCT_BEGIN(MessageHeader)
+KX_FIELD(u64, seq)
+KX_FIELD(u64, logical_time_ns)
+KX_FIELD(u32, session_id)
+KX_FIELD(u16, type)
+KX_FIELD(u16, length)
+KX_STRUCT_END(MessageHeader)
+
+// ----------------------------------------------------------------------------- inbound: trading
+
+KX_MSG_BEGIN(NewOrder, 1)
+KX_FIELD(i64, price)
+KX_FIELD(i64, quantity)
+KX_FIELD(i64, stop_price)
+KX_FIELD(i64, display_quantity)
+KX_FIELD(u64, client_order_id)
+KX_FIELD(u64, expire_time_ns)
+KX_FIELD(u32, symbol_id)
+KX_FIELD(Side, side)
+KX_FIELD(OrderType, order_type)
+KX_FIELD(TimeInForce, time_in_force)
+KX_FIELD(u8, flags)
+KX_FIELD(StpMode, stp_mode)
+KX_PAD(reserved, 7)
+KX_MSG_END(NewOrder)
+
+// handle = 0: look the order up by client_order_id instead.
+KX_MSG_BEGIN(CancelOrder, 2)
+KX_FIELD(u64, client_order_id)
+KX_FIELD(u32, handle)
+KX_FIELD(u32, symbol_id)
+KX_MSG_END(CancelOrder)
+
+// new_quantity is the new open (leaves) quantity. Reducing it keeps time priority;
+// changing the price or increasing it loses priority.
+KX_MSG_BEGIN(AmendOrder, 3)
+KX_FIELD(i64, new_price)
+KX_FIELD(i64, new_quantity)
+KX_FIELD(u64, client_order_id)
+KX_FIELD(u32, handle)
+KX_FIELD(u32, symbol_id)
+KX_MSG_END(AmendOrder)
+
+// symbol_id = 0: every symbol.
+KX_MSG_BEGIN(CancelAll, 4)
+KX_FIELD(u32, symbol_id)
+KX_PAD(reserved, 4)
+KX_MSG_END(CancelAll)
+
+// ----------------------------------------------------------------------------- inbound: sessions and handles
+
+// Opens a session for an account (created on first use). ring_slot and privileges are
+// overwritten by the sequencer; clients cannot grant themselves rights.
+KX_MSG_BEGIN(Logon, 10)
+KX_FIELD(u64, request_id)
+KX_STR(username, 24)
+KX_FIELD(u32, ring_slot)
+KX_FIELD(u32, privileges)
+KX_FIELD(u32, scheduler_tickets)
+KX_FIELD(u8, cancel_on_disconnect)
+KX_PAD(reserved, 3)
+KX_MSG_END(Logon)
+
+KX_MSG_BEGIN(Logoff, 11)
+KX_FIELD(u32, session_id)
+KX_PAD(reserved, 4)
+KX_MSG_END(Logoff)
+
+// Give another session access to one of my orders, with a subset of my rights.
+KX_MSG_BEGIN(DuplicateHandle, 12)
+KX_FIELD(u64, request_id)
+KX_FIELD(u32, handle)
+KX_FIELD(u32, target_session)
+KX_FIELD(u32, access)
+KX_PAD(reserved, 4)
+KX_MSG_END(DuplicateHandle)
+
+KX_MSG_BEGIN(CloseHandle, 13)
+KX_FIELD(u32, handle)
+KX_PAD(reserved, 4)
+KX_MSG_END(CloseHandle)
+
+// ----------------------------------------------------------------------------- inbound: market data sources and admin
+
+// Real-market reference price (from replay / live feed). Agents quote around it.
+KX_MSG_BEGIN(SetReference, 20)
+KX_FIELD(i64, price)
+KX_FIELD(u32, symbol_id)
+KX_PAD(reserved, 4)
+KX_MSG_END(SetReference)
+
+// Exchange-wide settings. The first record of every journal.
+KX_MSG_BEGIN(Genesis, 30)
+KX_FIELD(i64, default_cash)
+KX_FIELD(u64, epoch_time_ns)
+KX_FIELD(u32, taker_fee_bps)
+KX_FIELD(u32, maker_fee_bps)
+KX_FIELD(u32, max_handles_per_session)
+KX_PAD(reserved, 4)
+KX_MSG_END(Genesis)
+
+KX_MSG_BEGIN(AddSymbol, 31)
+KX_STR(name, 16)
+KX_FIELD(i64, tick_value)
+KX_FIELD(i64, reference_price)
+KX_FIELD(i64, max_order_quantity)
+KX_FIELD(i64, default_inventory)
+KX_FIELD(u64, batch_interval_ns)
+KX_FIELD(u32, price_scale)
+KX_FIELD(u32, qty_scale)
+KX_FIELD(u32, symbol_id)
+KX_FIELD(u32, ladder_bits)
+KX_FIELD(u32, max_orders)
+KX_FIELD(u32, collar_bps)
+KX_FIELD(u32, breaker_bps)
+KX_FIELD(u32, breaker_window_ms)
+KX_FIELD(u32, breaker_halt_ms)
+KX_FIELD(MarketModel, model)
+KX_PAD(reserved, 3)
+KX_MSG_END(AddSymbol)
+
+KX_MSG_BEGIN(SetMarketModel, 32)
+KX_FIELD(u64, batch_interval_ns)
+KX_FIELD(u32, symbol_id)
+KX_FIELD(MarketModel, model)
+KX_PAD(reserved, 3)
+KX_MSG_END(SetMarketModel)
+
+KX_MSG_BEGIN(Deposit, 33)
+KX_FIELD(i64, amount)
+KX_FIELD(u32, account_id)
+KX_FIELD(u32, symbol_id)
+KX_MSG_END(Deposit)
+
+// Ends DAY orders now (e.g. the session close of a replayed equity day).
+KX_MSG_BEGIN(ExpireDayOrders, 34)
+KX_FIELD(u32, symbol_id)
+KX_PAD(reserved, 4)
+KX_MSG_END(ExpireDayOrders)
+
+// Engine-level setting; journaled for the audit trail, ignored by the matching core.
+KX_MSG_BEGIN(SetSchedulerPolicy, 35)
+KX_FIELD(u32, policy)
+KX_FIELD(u32, ring_slot)
+KX_FIELD(u32, tickets)
+KX_PAD(reserved, 4)
+KX_MSG_END(SetSchedulerPolicy)
+
+// ----------------------------------------------------------------------------- engine-internal (sequenced, journaled)
+
+// Logical time advances only through this message (and the stamps on other messages),
+// so replay is deterministic.
+KX_MSG_BEGIN(Tick, 200)
+KX_FIELD(u64, logical_time_ns)
+KX_MSG_END(Tick)
+
+// A client process exited: every session on its ring is closed and its orders cancelled at
+// exactly this sequence number.
+KX_MSG_BEGIN(RingDied, 201)
+KX_FIELD(u32, ring_slot)
+KX_FIELD(u32, exit_code)
+KX_MSG_END(RingDied)
+
+// ----------------------------------------------------------------------------- outbound (engine -> client)
+
+KX_MSG_BEGIN(ExecReport, 100)
+KX_FIELD(i64, price)
+KX_FIELD(i64, last_quantity)
+KX_FIELD(i64, last_price)
+KX_FIELD(i64, leaves_quantity)
+KX_FIELD(i64, cumulative_quantity)
+KX_FIELD(u64, client_order_id)
+KX_FIELD(u64, order_id)
+KX_FIELD(u64, seq)
+KX_FIELD(u32, handle)
+KX_FIELD(u32, symbol_id)
+KX_FIELD(RejectReason, reject_reason)
+KX_FIELD(ExecType, exec_type)
+KX_FIELD(Side, side)
+KX_FIELD(OrderType, order_type)
+KX_FIELD(TimeInForce, time_in_force)
+KX_FIELD(u8, is_maker)
+KX_PAD(reserved, 1)
+KX_MSG_END(ExecReport)
+
+KX_MSG_BEGIN(TradePrint, 101)
+KX_FIELD(i64, price)
+KX_FIELD(i64, quantity)
+KX_FIELD(u64, trade_id)
+KX_FIELD(u64, seq)
+KX_FIELD(u64, logical_time_ns)
+KX_FIELD(u64, maker_order_id)
+KX_FIELD(u64, taker_order_id)
+KX_FIELD(u32, symbol_id)
+KX_FIELD(Side, aggressor_side)
+KX_FIELD(u8, is_auction)
+KX_PAD(reserved, 2)
+KX_MSG_END(TradePrint)
+
+KX_MSG_BEGIN(LogonReply, 102)
+KX_FIELD(u64, request_id)
+KX_FIELD(u32, session_id)
+KX_FIELD(u32, account_id)
+KX_FIELD(RejectReason, reject_reason)
+KX_PAD(reserved, 6)
+KX_MSG_END(LogonReply)
+
+KX_MSG_BEGIN(HandleReply, 103)
+KX_FIELD(u64, request_id)
+KX_FIELD(u32, new_handle)
+KX_FIELD(u32, target_session)
+KX_FIELD(RejectReason, reject_reason)
+KX_PAD(reserved, 6)
+KX_MSG_END(HandleReply)
+
+// Sent to every live session of the account after its balances change.
+KX_MSG_BEGIN(AccountUpdate, 104)
+KX_FIELD(i64, cash)
+KX_FIELD(i64, reserved_cash)
+KX_FIELD(i64, fees_paid)
+KX_FIELD(u32, account_id)
+KX_PAD(reserved, 4)
+KX_MSG_END(AccountUpdate)
+
+KX_MSG_BEGIN(PositionUpdate, 105)
+KX_FIELD(i64, quantity)
+KX_FIELD(i64, reserved_quantity)
+KX_FIELD(i64, cost_basis)
+KX_FIELD(i64, realized_pnl)
+KX_FIELD(u32, account_id)
+KX_FIELD(u32, symbol_id)
+KX_MSG_END(PositionUpdate)
+
+// Market-wide status change for a symbol (halt, reopen, model switch).
+KX_MSG_BEGIN(SymbolStatus, 106)
+KX_FIELD(i64, reference_price)
+KX_FIELD(u64, next_auction_ns)
+KX_FIELD(u64, halt_until_ns)
+KX_FIELD(u32, symbol_id)
+KX_FIELD(MarketModel, model)
+KX_FIELD(TradingState, state)
+KX_PAD(reserved, 2)
+KX_MSG_END(SymbolStatus)

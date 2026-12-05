@@ -1,0 +1,12 @@
+flood: 4 flooder processes (order+cancel bursts, unthrottled) vs one trader sending 1 order/ms; 5 s per run
+
+intake      samples      ack p50      ack p99    ack p99.9      ack max   engine msg/s  fairness
+baseline              3582       48.4 us      188.4 us      396.1 us      906.7 us           1479     1.000
+fifo  no-window       4952    24818.3 us    31366.0 us    33167.2 us    34303.1 us         639875     0.805
+stride no-window      4921    24935.7 us    31331.6 us    33041.8 us    34149.2 us         651342     0.805
+fifo                  4373      938.7 us     2122.4 us     3676.6 us     5702.6 us         610340     0.805
+drr                   3931      617.4 us     1142.2 us     1642.2 us     4940.5 us         617298     0.804
+stride                3877      617.0 us     1150.9 us     1634.6 us     2145.1 us         627327     0.804
+
+admission window (256 records): stride p99 31332 us -> 1151 us (27x), engine throughput 651342 -> 627327 msg/s
+under flood, stride scheduling cuts the normal trader's p99 by 1.8x versus FIFO intake (2122 us -> 1151 us)

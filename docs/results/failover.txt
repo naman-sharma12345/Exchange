@@ -1,0 +1,27 @@
+## scenario failover
+streaming 3000 orders; killing primary pid 39924 halfway...
+acks 3000 / 3000, exactly once: yes
+engine pid 39924 -> 20536, epoch 2
+longest gap between acknowledgements (the failover window): 123.1 ms
+
+## status after failover
+engine pid 20536  role primary  epoch 2  uptime 71.22 s
+seq 55658  msgs 22586  1079 msg/s  trades 2679  orders 45603  rejects 126  auctions 713  halts 0
+latency ingress->release  p50 65.5 us  p99 524.3 us  p99.9 67.1 ms  max 129.5 ms   apply p50 2.0 us p99 65.5 us
+journal  durability os  records 22585  4.1 MiB  commits 19924  avg group 1.1  flush p50 16.4 us p99 131.1 us  durable seq 55657  gate 11
+scheduler stride  Jain fairness 0.246  parks 27814  wakeups 27528  doorbells 0
+replica  state 1  seq 55657   checkpoint 55059   state hash 0000000000000000
+memory   working set 43.9 MiB  commit 26.5 MiB  page faults 18188  cpu user 609.4 ms kernel 1.16 s  ctx switches 0
+
+slot client                   pid  in-depth out-depth    msgs-in   msgs-out  dropped tickets
+0    mm-1                   17196         0         0       1349       5658        0     100
+1    mm-2                    2544         0         0       2004       6832        0     100
+2    gateway                60744         0         0          0          0        0     400
+
+## verify
+journal data\main: 1 segment(s)
+  records 55717, last seq 55717, chain head 7d080fb6...
+  checkpoint 23552: replayed hash 4f9740205c2bf2fe == checkpoint 4f9740205c2bf2fe
+  checkpoint 55059: replayed hash d06574e701e18b3f == checkpoint d06574e701e18b3f
+  replayed 55907 records in 234.0 ms: state hash d3497ceeb72b7ab4, invariants hold
+VERIFIED

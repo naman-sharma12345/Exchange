@@ -1,0 +1,11 @@
+/build/
+/data/
+/results/*.csv
+/results/*.json
+*.kxj
+*.kxc
+node_modules/
+web/dist/
+.vscode/
+.idea/
+*.dmp

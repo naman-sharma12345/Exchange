@@ -1,0 +1,28 @@
+## kxctl sysinfo
+CPU                    AMD Ryzen 7 8845HS w/ Radeon 780M Graphics
+Cores / threads        8 / 16
+Cache line             64 B
+L2 per core / L3       1.0 MiB / 16.0 MiB
+RAM                    15.3 GiB
+Page / alloc granule   4.0 KiB / 64.0 KiB
+Large page minimum     2.0 MiB
+QPC frequency          10000000 Hz (100.0 ns per tick)
+High-res waitable timer yes
+Windows                10.0.26300
+
+## bench core
+matching core: 2000000 messages in 2.54 s = 0.79 M msg/s (single thread, incl. timing overhead)
+  orders 1399708  trades 47748  cancels 584605  rejects 0
+  apply latency  p50 700 ns  p99 2.3 us  p99.9 54.9 us  max 6.9 ms
+  state hash 4874149abb82dc68, invariants hold
+
+## bench ipc
+SPSC ring (128 B slots, 16384 capacity): 20000000 messages in 0.80 s = 24.9 M msg/s, 3.19 GB/s
+
+## timer 500
+timer: high-resolution, period 500 us, 500 samples
+wake-up lateness (us): min 19.2  p50 519.1  p99 891.1  max 1108.0
+
+## itch-stats (memory-mapped decode)
+data/external/itch/bench.itch: 2000003 messages, 67.6 MiB, decoded in 328.1 ms (6.1 M msg/s, memory-mapped)
+stock NQSY, executed shares 202481686, live orders 18
